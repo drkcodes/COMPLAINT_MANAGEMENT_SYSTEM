@@ -1,0 +1,130 @@
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: users
+// Document ID: {uid}
+// Fields:
+//   - uid: string (required)
+//   - name: string (required)
+//   - email: string (required)
+//   - role: string (required, 'student' | 'warden')
+//   - gender: string
+//   - regNo: string
+//   - year: string
+//   - course: string
+//   - section: string
+//   - mobile: string
+//   - block: string
+//   - room: string
+//   - createdAt: timestamp
+//
+// Collection: complaints
+// Document ID: {complaintId}
+// Fields:
+//   - id: string (required)
+//   - studentId: string (required)
+//   - studentName: string
+//   - category: string (required)
+//   - urgency: string (required, 'low' | 'medium' | 'high' | 'critical')
+//   - description: string (required)
+//   - attachments: list (required)
+//   - status: string (required, 'new' | 'pending' | 'resolved')
+//   - isAnonymous: bool (required)
+//   - wardenId: string (required)
+//   - createdAt: timestamp
+//   - updatedAt: timestamp
+//
+// Collection: complaints/{complaintId}/updates
+// Document ID: {updateId}
+// Fields:
+//   - id: string (required)
+//   - complaintId: string (required)
+//   - authorId: string (required)
+//   - authorRole: string (required)
+//   - text: string (required)
+//   - attachments: list (required)
+//   - createdAt: timestamp
+//
+// ===============================================================
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && 
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'warden' ||
+         request.auth.token.email in [
+           "dileepramkumarchittala@gmail.com",
+           "blockaboys@gmail.com",
+           "blockbboys@gmail.com",
+           "blockagirls@gmail.com",
+           "blockbgirls@gmail.com"
+         ]);
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function isValidUser(data) {
+      return data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
+             data.email is string && data.email.size() > 0 &&
+             data.role in ['student', 'warden'];
+    }
+
+    function isValidComplaint(data) {
+      return data.category is string && data.category.size() > 0 &&
+             data.urgency in ['low', 'medium', 'high', 'critical'] &&
+             data.description is string && data.description.size() > 0 && data.description.size() < 5000 &&
+             data.status in ['new', 'pending', 'resolved'] &&
+             data.attachments is list && data.attachments.size() <= 10;
+    }
+
+    function isValidUpdate(data) {
+      return data.text is string && data.text.size() < 2000 &&
+             data.attachments is list && data.attachments.size() <= 5;
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isAuthenticated();
+      allow create: if isOwner(userId) && isValidUser(request.resource.data) && (request.resource.data.role == 'student' || isAdmin());
+      allow update: if isOwner(userId) && isValidUser(request.resource.data) && (request.resource.data.role == resource.data.role || isAdmin());
+    }
+
+    match /complaints/{complaintId} {
+      allow read: if isAuthenticated() && (resource.data.studentId == request.auth.uid || resource.data.wardenId == request.auth.uid || isAdmin());
+      allow create: if isAuthenticated() && isValidComplaint(request.resource.data) && request.resource.data.studentId == request.auth.uid;
+      allow update: if isAuthenticated() && isValidComplaint(request.resource.data) && 
+                    (resource.data.studentId == request.auth.uid || resource.data.wardenId == request.auth.uid || isAdmin());
+      
+      match /updates/{updateId} {
+        allow read: if isAuthenticated() && (get(/databases/$(database)/documents/complaints/$(complaintId)).data.studentId == request.auth.uid || 
+                                           get(/databases/$(database)/documents/complaints/$(complaintId)).data.wardenId == request.auth.uid || 
+                                           isAdmin());
+        allow create: if isAuthenticated() && isValidUpdate(request.resource.data) && request.resource.data.authorId == request.auth.uid;
+      }
+    }
+
+    match /test/connection {
+      allow read: if true;
+    }
+  }
+}

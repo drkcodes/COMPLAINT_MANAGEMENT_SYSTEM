@@ -1,0 +1,8 @@
+{
+  "name": "HostelEase - Premium Complaint Management",
+  "description": "A classy, premium, and aesthetic hostel complaint management system for students and wardens.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone"
+  ]
+}
